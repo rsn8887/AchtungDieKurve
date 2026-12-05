@@ -10,7 +10,7 @@ A competitive lightcycles game with smooth curves for up to 6 players controlled
 How to build
 ---------------
 
-Needs CMake, SDL2 and SDL2_ttf (the Linux, Switch and Android builds below fetch what they need in Docker). The game is a single source file, `achtung.cpp`. All builds go into a folder next to the project, so the project folder stays clean: run the commands from the folder that contains the `AchtungDieKurve` folder (if yours is named differently, use that name instead, and add `-e PROJECT_DIR=<name>` to the `docker run` commands).
+Needs CMake, SDL2 and SDL2_ttf (the Linux, Switch, PS Vita and Android builds below fetch what they need in Docker). The source is in `src/` (`main.cpp` has an overview of the files). All builds go into a folder next to the project, so the project folder stays clean: run the commands from the folder that contains the `AchtungDieKurve` folder (if yours is named differently, use that name instead, and add `-e PROJECT_DIR=<name>` to the `docker run` commands).
 
 - MacOS:
 ```
@@ -50,6 +50,13 @@ docker run --rm --platform linux/amd64 -v "$PWD":/src -w /src devkitpro/devkita6
 ```
 This creates `build-switch/achtung.nro`; copy it to `/switch/` on the SD card. The font is bundled in the .nro.
 
+- PS Vita (needs custom firmware, e.g. HENkaku/Ensō):
+```
+docker run --rm --platform linux/amd64 -v "$PWD":/workspace -w /workspace vitasdk/vitasdk:2026.08 \
+  sh -c 'cmake -S ./AchtungDieKurve -B build-vita -DPLATFORM=VITA && cmake --build build-vita -j'
+```
+This creates `build-vita/AchtungDieKurve.vpk`, which you install with VitaShell. The VitaSDK image already includes SDL2 and SDL2_ttf. The Vita version draws natively at the Vita's 960x544, with the 4:3 playfield filling the screen height, so every pixel of the playfield is a real screen pixel (nothing is rendered at 720p and scaled down). It draws with OpenGL ES through vitaGL, so the console needs `libshacccg.suprx` installed (as for most homebrew that uses vitaGL). Controller 1 is the Vita's built-in controls (D-pad left/right steers; Cross, Circle, Square, Triangle or Start = fire; Select = back to the title screen), and more controllers can be paired.
+
 - Android (handhelds like the Ayaneo Pocket Air Mini, and phones or TVs with a controller):
 ```
 docker build --platform linux/amd64 -t achtung-android AchtungDieKurve/android
@@ -70,6 +77,6 @@ cd build && ../bundledlls ./achtung.exe ./
 ```
 The font (`font.ttf`) is copied next to `achtung.exe` by the build.
 
-The version number is set once, in `CMakeLists.txt` (`project(AchtungDieKurve VERSION ...)`); all platforms and the `.dmg`/`.apk`/`.tar.gz` names take it from there. The app icons are in `icon/` (`icon_switch.jpg` for the Switch, `Achtung.icns` for macOS, `android/` for Android, `icon.png` as the original).
+The version number is set once, in `CMakeLists.txt` (`project(AchtungDieKurve VERSION ...)`); all platforms and the `.dmg`/`.apk`/`.tar.gz` names take it from there. The playfield is laid out for 720 lines (1280x720) everywhere except the PS Vita, which uses 960x544. All sizes and speeds are derived from the screen height in `src/config.hpp`, so `./achtung --size 960x544` shows the Vita layout on a PC. The app icons are in `icon/` (`icon_switch.jpg` for the Switch, `Achtung.icns` for macOS, `android/` for Android, `vita/sce_sys/` for the Vita, `icon.png` as the original).
 
 assisted by Claude

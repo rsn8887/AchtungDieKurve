@@ -1,5 +1,27 @@
+# Achtung, die Kurve!  -  build with CMake:
+#   desktop (macOS, Linux, Windows):  cmake -B build && cmake --build build
+#   Nintendo Switch (devkitPro):      cmake -B build-switch -DPLATFORM=SWITCH && cmake --build build-switch
+#   PS Vita (VitaSDK, VITASDK set):   cmake -B build-vita -DPLATFORM=VITA && cmake --build build-vita
+#                                     -> build-vita/AchtungDieKurve.vpk
+#   Android: Gradle project in android/
 cmake_minimum_required(VERSION 3.13)
-project(AchtungDieKurve VERSION 1.3.0 LANGUAGES CXX)
+
+set(PLATFORM "DESKTOP" CACHE STRING "DESKTOP (macOS, Linux, Windows), SWITCH or VITA (Android is detected from the NDK toolchain)")
+set_property(CACHE PLATFORM PROPERTY STRINGS DESKTOP SWITCH VITA)
+string(TOUPPER "${PLATFORM}" PLATFORM_UC)
+
+# The console toolchains must be chosen before project()
+if(PLATFORM_UC STREQUAL "SWITCH" AND NOT CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{DEVKITPRO})
+  set(CMAKE_TOOLCHAIN_FILE "$ENV{DEVKITPRO}/cmake/Switch.cmake" CACHE FILEPATH "devkitPro Switch toolchain")
+endif()
+if(PLATFORM_UC STREQUAL "VITA" AND NOT CMAKE_TOOLCHAIN_FILE)
+  if(NOT DEFINED ENV{VITASDK})
+    message(FATAL_ERROR "PLATFORM=VITA needs the VITASDK environment variable (e.g. export VITASDK=/usr/local/vitasdk)")
+  endif()
+  set(CMAKE_TOOLCHAIN_FILE "$ENV{VITASDK}/share/vita.toolchain.cmake" CACHE FILEPATH "VitaSDK toolchain")
+endif()
+
+project(AchtungDieKurve VERSION 1.4.0 LANGUAGES C CXX)
 add_compile_definitions(GAME_VERSION="${PROJECT_VERSION}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -8,18 +30,65 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-set(PLATFORM "DESKTOP" CACHE STRING "DESKTOP (macOS, Linux, Windows) or SWITCH (Android is detected from the NDK toolchain)")
 # Android only: the SDL2 and SDL2_ttf source trees (set by Gradle, see android/)
 set(SDL2_SOURCE_DIR "" CACHE PATH "SDL2 source tree (Android)")
 set(SDL2_TTF_SOURCE_DIR "" CACHE PATH "SDL2_ttf source tree (Android)")
 
-# the game is a single source file
-set(SOURCES achtung.cpp)
+# the game's source files
+set(SOURCES
+  src/main.cpp src/layout.cpp src/game.cpp src/background.cpp src/cpu.cpp src/input.cpp
+  src/text.cpp src/render.cpp src/coin.cpp src/audio.cpp src/explosion.cpp)
+include_directories(${CMAKE_SOURCE_DIR}/src)
 # the font: text is drawn with SDL2_ttf from romfs/font.ttf (DejaVu Sans Bold, see romfs/FONT-LICENSE.txt)
 set(FONT_FILE ${CMAKE_SOURCE_DIR}/romfs/font.ttf)
 set(FONT_LICENSE ${CMAKE_SOURCE_DIR}/romfs/FONT-LICENSE.txt)
 
-if(PLATFORM STREQUAL "SWITCH")
+if(PLATFORM_UC STREQUAL "VITA")
+  # PS Vita: VitaSDK's toolchain defines __vita__ and links with -Wl,-q. SDL2 + SDL2_ttf (and freetype etc.)
+  # come preinstalled with VitaSDK (image vitasdk/vitasdk) via pkg-config and are linked statically. The game
+  # draws natively at 960x544 through vitaGL (OpenGL ES), which needs libshacccg.suprx on the console.
+  if(NOT VITA)
+    message(FATAL_ERROR "PLATFORM=VITA but its toolchain is not active (delete the build folder and configure again)")
+  endif()
+  include("${VITASDK}/share/vita.cmake" REQUIRED)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(SDL REQUIRED SDL2_ttf sdl2)
+  add_executable(achtung ${SOURCES})
+  target_compile_options(achtung PRIVATE -Wall -O2 ${SDL_STATIC_CFLAGS_OTHER})
+  target_include_directories(achtung PRIVATE ${SDL_STATIC_INCLUDE_DIRS})
+  target_link_libraries(achtung PRIVATE ${SDL_STATIC_LDFLAGS})
+  # VitaSDK's SDL2 is built with vitaGL, whose libvitashark calls into SceShaccCgExt (needs taiHEN); SDL2's
+  # pkg-config file does not list them, so link them after the SDL libraries (static link order matters), as
+  # SpaceTaxiMayhem does. ScePower: the game raises the CPU / GPU clocks (the CPU opponents think a lot).
+  # (All of these come preinstalled with VitaSDK.)
+  target_link_libraries(achtung PRIVATE SceShaccCgExt taihen_stub SceShaccCg_stub ScePower_stub)
+
+  # VPK version is ##.## : 1.4.0 -> "01.40"
+  math(EXPR _vmin "${PROJECT_VERSION_MINOR} * 10 + ${PROJECT_VERSION_PATCH}")
+  set(_vmaj "${PROJECT_VERSION_MAJOR}")
+  if(_vmaj LESS 10)
+    set(_vmaj "0${_vmaj}")
+  endif()
+  if(_vmin LESS 10)
+    set(_vmin "0${_vmin}")
+  endif()
+  set(VITA_APP_VERSION "${_vmaj}.${_vmin}")
+  set(VITA_TITLEID "ACHT00001")   # 4 letters + 5 digits, unique per homebrew
+
+  # Files packed into the .vpk: the LiveArea graphics (8-bit indexed PNGs) and the font, which the game
+  # reads from app0:/font.ttf
+  set(VITA_SYS ${CMAKE_SOURCE_DIR}/vita/sce_sys)
+  vita_create_self(eboot.bin achtung)
+  vita_create_vpk(AchtungDieKurve.vpk ${VITA_TITLEID} eboot.bin
+    VERSION ${VITA_APP_VERSION}
+    NAME "Achtung, die Kurve!"
+    FILE ${VITA_SYS}/icon0.png sce_sys/icon0.png
+         ${VITA_SYS}/livearea/contents/bg.png sce_sys/livearea/contents/bg.png
+         ${VITA_SYS}/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
+         ${VITA_SYS}/livearea/contents/template.xml sce_sys/livearea/contents/template.xml
+         ${FONT_FILE} font.ttf
+         ${FONT_LICENSE} FONT-LICENSE.txt)
+elseif(PLATFORM_UC STREQUAL "SWITCH")
   # Configure with the devkitPro toolchain, e.g.
   #   cmake -B build-switch -DPLATFORM=SWITCH -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake
   find_package(PkgConfig REQUIRED)
